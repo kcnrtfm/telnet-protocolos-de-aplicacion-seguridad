@@ -1,5 +1,6 @@
 import socket
 import platform
+import pam
 from datetime import datetime
 
 HOST = "0.0.0.0"
@@ -33,22 +34,43 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
     server.bind((HOST, PORT))
     server.listen()
 
-    print(f"Servidor escuchando en {HOST}:{PORT}")
+    print(f"[INFO] Servidor escuchando en {HOST}:{PORT}")
 
     while True:
         conn, addr = server.accept()
 
-        with conn:
-            print(f"Cliente conectado: {addr}")
+        with conn, conn.makefile("rb") as stream:
+            print(f"[CONEXION] Cliente conectado: {addr}")
+
+            conn.sendall(b"Login: ")
+            username = stream.readline().decode().strip()
+
+            conn.sendall(b"Password: ")
+            password = stream.readline().decode().strip()
+
+            authenticator = pam.pam()
+
+            if not authenticator.authenticate(username, password):
+                print(f"[AUTH] Autenticacion fallida: {username}")
+                conn.sendall(b"Acceso denegado\r\n")
+                continue
+
+            print(f"[AUTH] Autenticacion exitosa: {username}")
             conn.sendall(b"Bienvenido al servidor\r\n> ")
 
-            with conn.makefile("rb") as stream:
-                for line in stream:
-                    command = line.decode(errors="replace").strip()
+            for line in stream:
+                command = line.decode(errors="replace").strip()
 
-                    if command == "exit":
-                        conn.sendall(b"Hasta luego\r\n")
-                        break
+                print(f"[RECEPCION] {addr}: {line!r}")
+                print(f"[COMANDO] {command}")
 
-                    response = process_command(command)
-                    conn.sendall(f"{response}\r\n> ".encode())
+                if command == "exit":
+                    conn.sendall(b"Hasta luego\r\n")
+                    break
+
+                response = process_command(command)
+
+                print(f"[RESPUESTA] {response}")
+                conn.sendall(f"{response}\r\n> ".encode())
+
+        print(f"[DESCONEXION] Cliente desconectado: {addr}")
