@@ -60,3 +60,144 @@ Cliente                          Servidor
 Telnet no conoce el significado de los datos que transporta. La interpretación semántica de las cadenas de caracteres y la ejecución de las operaciones correspondientes son responsabilidad de la aplicación receptora.
 
 Una característica fundamental del protocolo es que toda esta comunicación se realiza sin cifrado, incluyendo las credenciales, los comandos y sus respectivas respuestas.
+
+
+
+### **Implementación de un servidor de comandos en Python**
+
+Para comprender cómo una aplicación recibe e interpreta cadenas de caracteres a través de una conexión de red, se puede implementar un servidor sencillo en Python utilizando la biblioteca estándar `socket`.
+
+El servidor escucha conexiones TCP en el puerto 2323, recibe cadenas de caracteres y las compara con un conjunto de comandos previamente definidos. Cada comando tiene asociado un significado y una operación específica.
+
+```
++----------------+                    +-------------------+
+| Cliente Telnet |                    | Servidor Python   |
+|                |                    |                   |
+|                |---- hostname ----->| Recibe la cadena  |
+|                |                    | Interpreta        |
+|                |                    | Ejecuta operación |
+|                |<----- server01 ----| Devuelve resultado|
++----------------+                    +-------------------+
+```
+
+El servidor implementa los siguientes comandos:
+
+| Comando    | Descripción                                  |
+| ---------- | -------------------------------------------- |
+| `help`     | Muestra los comandos disponibles.            |
+| `info`     | Devuelve información del sistema operativo.  |
+| `hostname` | Devuelve el nombre del equipo.               |
+| `uptime`   | Devuelve el tiempo de actividad del sistema. |
+| `date`     | Devuelve la fecha y hora del servidor.       |
+| `exit`     | Finaliza la conexión.                        |
+
+#### **Código del servidor**
+
+Archivo `server.py`:
+
+```
+import socket
+import platform
+from datetime import datetime
+
+HOST = "0.0.0.0"
+PORT = 2323
+
+def process_command(command):
+    match command:
+        case "help":
+            return "Comandos disponibles: help, info, hostname, uptime, date, exit"
+
+        case "info":
+            return f"Sistema: {platform.system()} {platform.release()}"
+
+        case "hostname":
+            return platform.node()
+
+        case "uptime":
+            with open("/proc/uptime") as file:
+                seconds = int(float(file.read().split()[0]))
+            return f"Tiempo activo: {seconds} segundos"
+
+        case "date":
+            return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        case _:
+            return "Comando desconocido"
+
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind((HOST, PORT))
+    server.listen()
+
+    print(f"[INFO] Servidor escuchando en {HOST}:{PORT}")
+
+    while True:
+        conn, addr = server.accept()
+
+        with conn:
+            print(f"[CONEXION] Cliente conectado: {addr}")
+            conn.sendall(b"Bienvenido al servidor\r\n> ")
+
+            with conn.makefile("rb") as stream:
+                for line in stream:
+                    command = line.decode(errors="replace").strip()
+
+                    print(f"[RECEPCION] {addr}: {line!r}")
+                    print(f"[COMANDO] {command}")
+
+                    if command == "exit":
+                        conn.sendall(b"Hasta luego\r\n")
+                        break
+
+                    response = process_command(command)
+
+                    print(f"[RESPUESTA] {response}")
+
+                    conn.sendall(f"{response}\r\n> ".encode())
+
+        print(f"[DESCONEXION] Cliente desconectado: {addr}")
+```
+
+#### **Ejecución del servidor**
+
+```
+python3 server.py
+```
+
+#### **Conexión mediante Telnet**
+
+Desde otra terminal se establece una conexión con el servidor utilizando el cliente Telnet.
+
+```
+telnet localhost 2323
+```
+
+Ejemplo de una sesión interactiva:
+
+```
+Trying 127.0.0.1...
+Connected to localhost.
+Escape character is '^]'.
+Bienvenido al servidor
+> help
+Comandos disponibles: help, info, hostname, uptime, date, exit
+> hostname
+server01
+> info
+Sistema: Linux 6.8.0
+> uptime
+Tiempo activo: 3600 segundos
+> exit
+Hasta luego
+Connection closed by foreign host.
+```
+
+#### **Interpretación de los comandos**
+
+La función `process_command()` establece las reglas semánticas de la comunicación. Cuando el servidor recibe la cadena `hostname`, reconoce su significado, ejecuta la operación asociada y devuelve el resultado al cliente. Si recibe una cadena que no está contemplada dentro de estas reglas, devuelve un mensaje de error.
+
+Este ejemplo permite introducir el concepto de protocolo de aplicación como un conjunto de reglas que determinan cómo se intercambian e interpretan los datos entre dos sistemas.
+
+El servidor implementado no reproduce completamente el protocolo Telnet, sino que utiliza una conexión TCP y un protocolo de aplicación textual propio con el que es posible interactuar mediante el cliente Telnet.
