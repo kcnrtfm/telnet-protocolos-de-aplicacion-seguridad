@@ -1,10 +1,37 @@
 import socket
 import platform
-import pam
+import PAM
 from datetime import datetime
 
 HOST = "0.0.0.0"
 PORT = 2323
+
+def authenticate(username, password):
+    def conversation(auth, queries, data):
+        responses = []
+
+        for query, query_type in queries:
+            if query_type == PAM.PAM_PROMPT_ECHO_OFF:
+                responses.append((password, 0))
+            elif query_type == PAM.PAM_PROMPT_ECHO_ON:
+                responses.append((username, 0))
+            else:
+                responses.append(("", 0))
+
+        return responses
+
+    auth = PAM.pam()
+    auth.start("login")
+    auth.set_item(PAM.PAM_USER, username)
+    auth.set_item(PAM.PAM_CONV, conversation)
+
+    try:
+        auth.authenticate()
+        auth.acct_mgmt()
+        return True
+    except PAM.error:
+        return False
+
 
 def process_command(command):
     match command:
@@ -46,11 +73,9 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
             username = stream.readline().decode().strip()
 
             conn.sendall(b"Password: ")
-            password = stream.readline().decode().strip()
+            password = stream.readline().decode().rstrip("\r\n")
 
-            authenticator = pam.pam()
-
-            if not authenticator.authenticate(username, password):
+            if not authenticate(username, password):
                 print(f"[AUTH] Autenticacion fallida: {username}")
                 conn.sendall(b"Acceso denegado\r\n")
                 continue
